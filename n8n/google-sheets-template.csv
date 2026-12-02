@@ -1,0 +1,7 @@
+product_id,name,category,price,description,specs,status,published_at,ig_media_id,generated_image_url,generated_caption
+ro-01,AquaPure Apex 12L RO+UV+UF+TDS Mineralizer,RO Purifiers,16499,"Flagship 8-stage Reverse Osmosis purifier with active copper-zinc mineral enrichment and smart digital TDS monitor.","8 Stages | 12L Tank | Up to 2500 ppm TDS | 18 L/hr",pending,,,,
+ro-02,AquaPure CrystalPro Alkaline 10L RO,RO Purifiers,14299,"Balances purified water to pH 8.0-8.5 using Japanese bio-ceramic alkaline cartridges.","7 Stages | 10L Tank | pH 8.5 Alkaline | 15 L/hr",pending,,,,
+uv-01,AquaPure UV-Shield 8L Municipal Purifier,UV Purifiers,7499,"Zero water wastage UV-C purifier ideal for low-TDS municipal water supplies.","4 Stages | 8L Tank | 254nm UV-C | 60 L/hr",pending,,,,
+wd-01,AquaPure ArcticTower Bottom-Load 3-Tap Dispenser,Water Dispensers,12999,"Zero heavy-lifting bottom-load 20L bottle cabinet with hot, normal, and compressor-cooled cold taps.","3 Taps | Bottom Load | R134a Compressor",pending,,,,
+fl-05,AquaPure Complete 4-Stage Annual Filter Kit,Filters,1699,"All-in-one annual maintenance kit with 80 GPD RO membrane and sediment/carbon cartridges.","5 Filters + 4 Elbows + 2m Pipe",pending,,,,
+pm-01,AquaPure ProBoost 100 GPD 24V DC RO Pump,Pumps,1899,"Pure copper-winding 24V DC diaphragm booster pump delivering steady 125 PSI.","24V DC | 125 PSI | Pure Copper Motor",pending,,,,

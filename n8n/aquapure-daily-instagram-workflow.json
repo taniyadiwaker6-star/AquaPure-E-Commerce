@@ -1,0 +1,502 @@
+{
+  "name": "AquaPure Daily AI Product to Instagram Publisher",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "node-schedule-trigger",
+      "name": "1. Daily Schedule Trigger (09:00)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [160, 300]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEET_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Products",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "status",
+              "lookupValue": "pending"
+            }
+          ]
+        },
+        "options": {
+          "returnFirstMatch": true
+        }
+      },
+      "id": "node-sheets-read",
+      "name": "2. Google Sheets - Next Pending Product",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [380, 300],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.product_id }}",
+              "operation": "isNotEmpty"
+            }
+          ]
+        }
+      },
+      "id": "node-if-product",
+      "name": "Check Product Found",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [600, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $env.GROQ_API_KEY }}",
+              "operation": "isNotEmpty"
+            }
+          ]
+        }
+      },
+      "id": "node-has-groq",
+      "name": "Has GROQ_API_KEY?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [800, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.GROQ_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'llama-3.3-70b-versatile', temperature: 0.7, max_tokens: 260, messages: [{ role: 'system', content: 'You are a senior D2C brand copywriter for AquaPure, a premium Indian water purifier brand. Write crisp, persuasive Instagram marketing captions (90-130 words) with clear benefits, price in INR, and a strong CTA to shop on the AquaPure app.' }, { role: 'user', content: `Product: ${$json.name}\\nCategory: ${$json.category}\\nPrice: ₹${$json.price}\\nHighlights: ${$json.description}\\nSpecs: ${$json.specs}` }] }) }}"
+      },
+      "id": "node-ai-caption",
+      "name": "3. AI Caption Generator (Groq Llama 3.3)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1040, 120],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.GROQ_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'llama-3.1-8b-instant', temperature: 0.5, max_tokens: 120, messages: [{ role: 'system', content: 'Return ONLY 12-15 high-reach Instagram hashtags on a single line separated by spaces. No prose or bullet points.' }, { role: 'user', content: `Generate relevant hashtags for water purifier product: ${$('2. Google Sheets - Next Pending Product').item.json.name} (${$('2. Google Sheets - Next Pending Product').item.json.category}) by AquaPure.` }] }) }}"
+      },
+      "id": "node-ai-hashtags",
+      "name": "4. AI Hashtag Generator (Groq)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1260, 120],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={{ $env.GEMINI_API_KEY }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: `Write a persuasive 100-word Instagram marketing caption in English followed by a blank line and 12-15 relevant hashtags for AquaPure water purifier product:\\nName: ${$('2. Google Sheets - Next Pending Product').item.json.name}\\nCategory: ${$('2. Google Sheets - Next Pending Product').item.json.category}\\nPrice: ₹${$('2. Google Sheets - Next Pending Product').item.json.price}\\nHighlights: ${$('2. Google Sheets - Next Pending Product').item.json.description}\\nSpecs: ${$('2. Google Sheets - Next Pending Product').item.json.specs}` }] }] }) }}"
+      },
+      "id": "node-ai-gemini-fallback",
+      "name": "3b. AI Caption & Hashtags (Gemini 2.5 Flash)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1140, 320],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.HUGGINGFACE_API_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ inputs: `Ultra-clean commercial studio product photography of ${$('2. Google Sheets - Next Pending Product').item.json.name}, modern white and deep navy blue water purifier appliance with subtle glowing aqua LED indicator, placed on a sleek marble kitchen countertop with crystal clear water splash, soft studio rim lighting, 8k photorealistic advertising shot, no text watermark` }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "id": "node-hf-image",
+      "name": "5. AI Image Gen (Hugging Face FLUX.1)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1480, 220],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.imgbb.com/1/upload",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "key",
+              "value": "={{ $env.IMGBB_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "image",
+              "inputDataFieldName": "data"
+            }
+          ]
+        }
+      },
+      "id": "node-imgbb-upload",
+      "name": "6. Upload Image to ImgBB (Public URL)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1700, 220],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "const product = $('2. Google Sheets - Next Pending Product').item.json;\nlet fullCaption = '';\ntry {\n  const groqCap = $('3. AI Caption Generator (Groq Llama 3.3)').item.json.choices?.[0]?.message?.content?.trim();\n  const groqTags = $('4. AI Hashtag Generator (Groq)').item.json.choices?.[0]?.message?.content?.trim();\n  if (groqCap) fullCaption = `${groqCap}\\n\\n${groqTags || '#AquaPure #WaterPurifier #CleanWater'}`;\n} catch {}\n\nif (!fullCaption) {\n  try {\n    fullCaption = $('3b. AI Caption & Hashtags (Gemini 2.5 Flash)').item.json.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';\n  } catch {}\n}\n\nif (!fullCaption) {\n  fullCaption = `${product.name} — Pure water, smarter living. Available on AquaPure at ₹${product.price}.\\n\\n#AquaPure #WaterPurifier #CleanWater #HealthyLiving`;\n}\n\nconst imageUrl = $json.data?.url || $json.data?.display_url;\nif (!imageUrl) {\n  throw new Error('ImgBB upload did not return a public image URL');\n}\n\nreturn [{\n  json: {\n    row_number: product.row_number,\n    product_id: product.product_id,\n    product_name: product.name,\n    image_url: imageUrl,\n    full_caption: fullCaption,\n    published_date: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "node-compose-post",
+      "name": "Compose Instagram Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1920, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v21.0/{{ $env.META_IG_USER_ID }}/media",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "image_url",
+              "value": "={{ $json.image_url }}"
+            },
+            {
+              "name": "caption",
+              "value": "={{ $json.full_caption }}"
+            },
+            {
+              "name": "access_token",
+              "value": "={{ $env.META_GRAPH_ACCESS_TOKEN }}"
+            }
+          ]
+        }
+      },
+      "id": "node-ig-container",
+      "name": "7a. Meta Graph API - Create Media Container",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2140, 220],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "amount": 5,
+        "unit": "seconds"
+      },
+      "id": "node-wait-media",
+      "name": "Wait 5s for IG Processing",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [2340, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v21.0/{{ $env.META_IG_USER_ID }}/media_publish",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "creation_id",
+              "value": "={{ $json.id }}"
+            },
+            {
+              "name": "access_token",
+              "value": "={{ $env.META_GRAPH_ACCESS_TOKEN }}"
+            }
+          ]
+        }
+      },
+      "id": "node-ig-publish",
+      "name": "7b. Meta Graph API - Publish to Instagram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2560, 220],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEET_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Products",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "product_id": "={{ $('Compose Instagram Payload').item.json.product_id }}",
+            "status": "published",
+            "published_at": "={{ $('Compose Instagram Payload').item.json.published_date }}",
+            "ig_media_id": "={{ $json.id }}",
+            "generated_image_url": "={{ $('Compose Instagram Payload').item.json.image_url }}",
+            "generated_caption": "={{ $('Compose Instagram Payload').item.json.full_caption }}"
+          },
+          "matchingColumns": ["product_id"]
+        }
+      },
+      "id": "node-sheets-update",
+      "name": "8. Google Sheets - Mark Published",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2780, 220],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "node-error-trigger",
+      "name": "9a. Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [900, 520]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEET_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "ErrorLogs",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ new Date().toISOString() }}",
+            "workflow": "={{ $json.workflow?.name || 'AquaPure Daily IG' }}",
+            "failed_node": "={{ $json.execution?.lastNodeExecuted || 'Unknown' }}",
+            "error_message": "={{ $json.execution?.error?.message || 'Execution failed' }}",
+            "execution_id": "={{ $json.execution?.id || '' }}"
+          }
+        }
+      },
+      "id": "node-sheets-error-log",
+      "name": "9b. Google Sheets - Record Error Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1160, 520],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "1. Daily Schedule Trigger (09:00)": {
+      "main": [
+        [{ "node": "2. Google Sheets - Next Pending Product", "type": "main", "index": 0 }]
+      ]
+    },
+    "2. Google Sheets - Next Pending Product": {
+      "main": [
+        [{ "node": "Check Product Found", "type": "main", "index": 0 }]
+      ]
+    },
+    "Check Product Found": {
+      "main": [
+        [{ "node": "Has GROQ_API_KEY?", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Has GROQ_API_KEY?": {
+      "main": [
+        [{ "node": "3. AI Caption Generator (Groq Llama 3.3)", "type": "main", "index": 0 }],
+        [{ "node": "3b. AI Caption & Hashtags (Gemini 2.5 Flash)", "type": "main", "index": 0 }]
+      ]
+    },
+    "3. AI Caption Generator (Groq Llama 3.3)": {
+      "main": [
+        [{ "node": "4. AI Hashtag Generator (Groq)", "type": "main", "index": 0 }]
+      ]
+    },
+    "4. AI Hashtag Generator (Groq)": {
+      "main": [
+        [{ "node": "5. AI Image Gen (Hugging Face FLUX.1)", "type": "main", "index": 0 }]
+      ]
+    },
+    "3b. AI Caption & Hashtags (Gemini 2.5 Flash)": {
+      "main": [
+        [{ "node": "5. AI Image Gen (Hugging Face FLUX.1)", "type": "main", "index": 0 }]
+      ]
+    },
+    "5. AI Image Gen (Hugging Face FLUX.1)": {
+      "main": [
+        [{ "node": "6. Upload Image to ImgBB (Public URL)", "type": "main", "index": 0 }]
+      ]
+    },
+    "6. Upload Image to ImgBB (Public URL)": {
+      "main": [
+        [{ "node": "Compose Instagram Payload", "type": "main", "index": 0 }]
+      ]
+    },
+    "Compose Instagram Payload": {
+      "main": [
+        [{ "node": "7a. Meta Graph API - Create Media Container", "type": "main", "index": 0 }]
+      ]
+    },
+    "7a. Meta Graph API - Create Media Container": {
+      "main": [
+        [{ "node": "Wait 5s for IG Processing", "type": "main", "index": 0 }]
+      ]
+    },
+    "Wait 5s for IG Processing": {
+      "main": [
+        [{ "node": "7b. Meta Graph API - Publish to Instagram", "type": "main", "index": 0 }]
+      ]
+    },
+    "7b. Meta Graph API - Publish to Instagram": {
+      "main": [
+        [{ "node": "8. Google Sheets - Mark Published", "type": "main", "index": 0 }]
+      ]
+    },
+    "9a. Error Trigger": {
+      "main": [
+        [{ "node": "9b. Google Sheets - Record Error Log", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Asia/Kolkata"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

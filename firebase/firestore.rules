@@ -1,0 +1,604 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: admins
+// Document ID: {adminId} (Firebase Auth UID)
+// Fields:
+//   - uid: string (required, immutable, == adminId)
+//   - name: string (required, 1..120 chars)
+//   - email: string (required, valid email, <= 254 chars)
+//   - role: string (required, immutable, == 'admin')
+//   - createdAt: timestamp (optional, immutable)
+// Access: Self-read only; client writes denied (Admin SDK / Console only).
+//
+// Collection: customers
+// Document ID: {customerId} (Firebase Auth UID)
+// Fields:
+//   - uid: string (required, immutable, == customerId)
+//   - name: string (required, 1..120 chars)
+//   - email: string (required, immutable for owner, valid email, <= 254 chars)
+//   - phone: string (required, 1..30 chars)
+//   - role: string (required, immutable, == 'customer')
+//   - addresses: list (required, max 20 CustomerAddress maps)
+//   - fcmToken: string (optional, <= 512 chars)
+//   - referralCode: string (optional, immutable for owner once set, <= 32 chars)
+//   - createdAt: timestamp (optional, immutable, == request.time on create)
+//   - updatedAt: timestamp (optional)
+//
+// Collection: dealers
+// Document ID: {dealerId} (Firebase Auth UID)
+// Fields:
+//   - uid: string (required, immutable, == dealerId)
+//   - businessName: string (required, 1..150 chars)
+//   - contactName: string (required, 1..120 chars)
+//   - email: string (required, immutable for owner, valid email, <= 254 chars)
+//   - phone: string (required, 1..30 chars)
+//   - gstNumber: string (optional, <= 30 chars)
+//   - role: string (required, immutable, == 'dealer')
+//   - status: string (required, 'active' | 'pending' | 'suspended'; immutable for owner)
+//   - discountTier: string (required, 'wholesale' | 'standard' | 'silver' | 'gold' | 'platinum'; immutable for owner)
+//   - address: string (required, 1..500 chars)
+//   - city: string (required, 1..100 chars)
+//   - fcmToken: string (optional, <= 512 chars)
+//   - createdAt: timestamp (optional, immutable, == request.time on create)
+//   - updatedAt: timestamp (optional)
+//
+// Collection: products
+// Document ID: {productId}
+// Fields:
+//   - id: string (required, immutable, == productId, 1..100 chars)
+//   - sku: string (required, 1..60 chars)
+//   - name: string (required, 1..160 chars)
+//   - slug: string (required, 1..180 chars)
+//   - category: string (required, one of 7 AquaPure categories)
+//   - price: number (required, 0..10000000)
+//   - originalPrice: number (required, 0..10000000)
+//   - wholesalePrice: number (required, 0..10000000)
+//   - minBulkQty: int (required, 1..10000)
+//   - stock: int (required, 0..1000000)
+//   - inStock: bool (required)
+//   - rating: number (required, 0..5)
+//   - reviewCount: int (required, 0..10000000)
+//   - featured: bool (required)
+//   - imageUrl: string (required, valid https/http URL or /products/... path, <= 500 chars)
+//   - description: string (required, 0..2000 chars)
+//   - specifications: map (required, max 30 entries)
+//   - accent: string (optional, <= 32 chars)
+//   - bodyTone: string (optional, <= 32 chars)
+//   - badge: string (optional, <= 60 chars)
+//   - createdAt: timestamp (optional, immutable, == request.time on create)
+//   - updatedAt: timestamp (optional)
+//
+// Collection: orders
+// Document ID: {orderId}
+// Fields:
+//   - orderId: string (required, immutable, == orderId, 1..60 chars)
+//   - userId: string (required, immutable, == request.auth.uid on create)
+//   - userRole: string (required, immutable, 'customer' | 'dealer')
+//   - customerDetails: map (required, strict CustomerDetails keys & limits)
+//   - items: list (required, 1..100 OrderItem maps)
+//   - totalQuantity: int (required, 1..100000)
+//   - subtotal: number (required, 0..100000000)
+//   - taxAmount: number (required, 0..100000000)
+//   - shippingFee: number (required, 0..100000)
+//   - totalAmount: number (required, 0..100000000)
+//   - paymentMethod: string (required, 'razorpay' | 'cod' | 'dealer_invoice')
+//   - paymentStatus: string (required, 'paid' | 'pending' | 'failed' | 'refunded')
+//   - paymentDetails: map (optional, strict paymentDetails keys & limits)
+//   - orderStatus: string (required, 'pending' | 'approved' | 'rejected' | 'processing' | 'shipped' | 'delivered' | 'cancelled')
+//   - adminNotes: string (optional, admin-only, <= 1000 chars)
+//   - createdAt: timestamp (optional, immutable, == request.time on create)
+//   - updatedAt: timestamp (optional)
+//
+// Collection: serviceRequests
+// Document ID: {requestId}
+// Fields:
+//   - requestId: string (required, immutable, == requestId, 1..60 chars)
+//   - customerId: string (required, immutable, == request.auth.uid on create)
+//   - customerName: string (required, 1..120 chars)
+//   - customerEmail: string (required, valid email, <= 254 chars)
+//   - customerPhone: string (required, 1..30 chars)
+//   - productName: string (required, 1..160 chars)
+//   - serviceType: string (required, 1..100 chars)
+//   - preferredDate: string (required, 1..30 chars)
+//   - preferredSlot: string (required, 1..60 chars)
+//   - address: string (required, 1..500 chars)
+//   - lat: number (optional, -90..90)
+//   - lng: number (optional, -180..180)
+//   - notes: string (required, 0..1000 chars)
+//   - status: string (required, 'pending' | 'approved' | 'rejected' | 'assigned' | 'completed')
+//   - technicianName: string (optional, admin-only, 1..120 chars)
+//   - createdAt: timestamp (optional, immutable, == request.time on create)
+//   - updatedAt: timestamp (optional)
+//
+// Collection: notifications
+// Document ID: {notificationId}
+// Fields:
+//   - userId: string (required, immutable, 1..128 chars)
+//   - title: string (required, 1..160 chars)
+//   - body: string (required, 1..1000 chars)
+//   - type: string (required, 'order_update' | 'service_update' | 'promo' | 'system')
+//   - relatedId: string (optional, 1..100 chars)
+//   - read: bool (required)
+//   - createdAt: timestamp (optional, immutable, == request.time on create)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions (Lean to stay well under 1000 CEL expressions)
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 3 &&
+        email.size() <= 254 &&
+        email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+    }
+
+    function isValidProductImageUrl(url) {
+      return url is string &&
+        url.size() >= 1 &&
+        url.size() <= 500 &&
+        !url.matches(".*\\.\\..*") &&
+        url.matches("^(https?://.*|/products/[a-zA-Z0-9._/-]+)$");
+    }
+
+    function isValidTimestampsOnCreate(d) {
+      return (!('createdAt' in d) || d.createdAt == request.time) &&
+             (!('updatedAt' in d) || d.updatedAt is timestamp);
+    }
+
+    function isValidTimestampsOnUpdate(d) {
+      return (!('createdAt' in d) || d.createdAt is timestamp) &&
+             (!('updatedAt' in d) || d.updatedAt is timestamp);
+    }
+
+    // ===============================================================
+    // Domain Validators (Called in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidCustomerAddress(addr) {
+      return addr is map &&
+        addr.keys().hasAll(['id', 'label', 'fullAddress', 'city', 'state', 'pincode']) &&
+        addr.keys().hasOnly(['id', 'label', 'fullAddress', 'city', 'state', 'pincode', 'lat', 'lng', 'isDefault']) &&
+        addr.id is string && addr.id.size() > 0 && addr.id.size() <= 60 &&
+        addr.label is string && addr.label.size() > 0 && addr.label.size() <= 50 &&
+        addr.fullAddress is string && addr.fullAddress.size() > 0 && addr.fullAddress.size() <= 500 &&
+        addr.city is string && addr.city.size() > 0 && addr.city.size() <= 100 &&
+        addr.state is string && addr.state.size() > 0 && addr.state.size() <= 100 &&
+        addr.pincode is string && addr.pincode.size() <= 20 &&
+        (!('lat' in addr) || (addr.lat is number && addr.lat >= -90 && addr.lat <= 90)) &&
+        (!('lng' in addr) || (addr.lng is number && addr.lng >= -180 && addr.lng <= 180)) &&
+        (!('isDefault' in addr) || addr.isDefault is bool);
+    }
+
+    function isValidCustomer(d, customerId) {
+      return d.keys().hasAll(['uid', 'name', 'email', 'phone', 'role', 'addresses']) &&
+        d.keys().hasOnly([
+          'uid', 'name', 'email', 'phone', 'role', 'addresses',
+          'fcmToken', 'referralCode', 'createdAt', 'updatedAt'
+        ]) &&
+        d.uid is string && d.uid == customerId &&
+        d.name is string && d.name.size() > 0 && d.name.size() <= 120 &&
+        isValidEmail(d.email) &&
+        d.phone is string && d.phone.size() > 0 && d.phone.size() <= 30 &&
+        d.role == 'customer' &&
+        d.addresses is list && d.addresses.size() <= 20 &&
+        (d.addresses.size() == 0 || isValidCustomerAddress(d.addresses[0])) &&
+        (!('fcmToken' in d) || (d.fcmToken is string && d.fcmToken.size() > 0 && d.fcmToken.size() <= 512)) &&
+        (!('referralCode' in d) || (d.referralCode is string && d.referralCode.size() > 0 && d.referralCode.size() <= 32));
+    }
+
+    function isValidDealer(d, dealerId) {
+      return d.keys().hasAll([
+          'uid', 'businessName', 'contactName', 'email', 'phone',
+          'role', 'status', 'discountTier', 'address', 'city'
+        ]) &&
+        d.keys().hasOnly([
+          'uid', 'businessName', 'contactName', 'email', 'phone', 'gstNumber',
+          'role', 'status', 'discountTier', 'address', 'city',
+          'fcmToken', 'createdAt', 'updatedAt'
+        ]) &&
+        d.uid is string && d.uid == dealerId &&
+        d.businessName is string && d.businessName.size() > 0 && d.businessName.size() <= 150 &&
+        d.contactName is string && d.contactName.size() > 0 && d.contactName.size() <= 120 &&
+        isValidEmail(d.email) &&
+        d.phone is string && d.phone.size() > 0 && d.phone.size() <= 30 &&
+        (!('gstNumber' in d) || (d.gstNumber is string && d.gstNumber.size() <= 30)) &&
+        d.role == 'dealer' &&
+        d.status in ['active', 'pending', 'suspended'] &&
+        d.discountTier in ['wholesale', 'standard', 'silver', 'gold', 'platinum'] &&
+        d.address is string && d.address.size() > 0 && d.address.size() <= 500 &&
+        d.city is string && d.city.size() > 0 && d.city.size() <= 100 &&
+        (!('fcmToken' in d) || (d.fcmToken is string && d.fcmToken.size() > 0 && d.fcmToken.size() <= 512));
+    }
+
+    function isValidProduct(d, productId) {
+      return d.keys().hasAll([
+          'id', 'sku', 'name', 'slug', 'category', 'price', 'originalPrice',
+          'wholesalePrice', 'minBulkQty', 'stock', 'inStock', 'rating',
+          'reviewCount', 'featured', 'imageUrl', 'description', 'specifications'
+        ]) &&
+        d.keys().hasOnly([
+          'id', 'sku', 'name', 'slug', 'category', 'price', 'originalPrice',
+          'wholesalePrice', 'minBulkQty', 'stock', 'inStock', 'rating',
+          'reviewCount', 'featured', 'imageUrl', 'description', 'specifications',
+          'accent', 'bodyTone', 'badge', 'createdAt', 'updatedAt'
+        ]) &&
+        d.id is string && d.id == productId && d.id.size() <= 100 &&
+        d.sku is string && d.sku.size() > 0 && d.sku.size() <= 60 &&
+        d.name is string && d.name.size() > 0 && d.name.size() <= 160 &&
+        d.slug is string && d.slug.size() > 0 && d.slug.size() <= 180 &&
+        d.category in [
+          'RO Purifiers', 'UV Purifiers', 'UF Purifiers',
+          'Water Dispensers', 'Filters', 'Pumps', 'Spare Parts'
+        ] &&
+        d.price is number && d.price >= 0 && d.price <= 10000000 &&
+        d.originalPrice is number && d.originalPrice >= 0 && d.originalPrice <= 10000000 &&
+        d.wholesalePrice is number && d.wholesalePrice >= 0 && d.wholesalePrice <= 10000000 &&
+        d.minBulkQty is int && d.minBulkQty >= 1 && d.minBulkQty <= 10000 &&
+        d.stock is int && d.stock >= 0 && d.stock <= 1000000 &&
+        d.inStock is bool &&
+        d.rating is number && d.rating >= 0 && d.rating <= 5 &&
+        d.reviewCount is int && d.reviewCount >= 0 && d.reviewCount <= 10000000 &&
+        d.featured is bool &&
+        isValidProductImageUrl(d.imageUrl) &&
+        d.description is string && d.description.size() <= 2000 &&
+        d.specifications is map && d.specifications.size() <= 30 &&
+        (!('accent' in d) || (d.accent is string && d.accent.size() <= 32)) &&
+        (!('bodyTone' in d) || (d.bodyTone is string && d.bodyTone.size() <= 32)) &&
+        (!('badge' in d) || (d.badge is string && d.badge.size() <= 60));
+    }
+
+    function isValidCustomerDetails(cd) {
+      return cd is map &&
+        cd.keys().hasAll(['name', 'email', 'phone', 'address']) &&
+        cd.keys().hasOnly([
+          'name', 'businessName', 'email', 'phone',
+          'address', 'city', 'pincode', 'lat', 'lng'
+        ]) &&
+        cd.name is string && cd.name.size() > 0 && cd.name.size() <= 120 &&
+        isValidEmail(cd.email) &&
+        cd.phone is string && cd.phone.size() > 0 && cd.phone.size() <= 30 &&
+        cd.address is string && cd.address.size() > 0 && cd.address.size() <= 500 &&
+        (!('businessName' in cd) || (cd.businessName is string && cd.businessName.size() <= 150)) &&
+        (!('city' in cd) || (cd.city is string && cd.city.size() <= 100)) &&
+        (!('pincode' in cd) || (cd.pincode is string && cd.pincode.size() <= 20)) &&
+        (!('lat' in cd) || (cd.lat is number && cd.lat >= -90 && cd.lat <= 90)) &&
+        (!('lng' in cd) || (cd.lng is number && cd.lng >= -180 && cd.lng <= 180));
+    }
+
+    function isValidOrderItem(item) {
+      return item is map &&
+        item.keys().hasAll([
+          'productId', 'name', 'imageUrl', 'category',
+          'quantity', 'unitPrice', 'totalPrice'
+        ]) &&
+        item.keys().hasOnly([
+          'productId', 'name', 'imageUrl', 'category',
+          'quantity', 'unitPrice', 'totalPrice'
+        ]) &&
+        item.productId is string && item.productId.size() > 0 && item.productId.size() <= 100 &&
+        item.name is string && item.name.size() > 0 && item.name.size() <= 160 &&
+        item.imageUrl is string && item.imageUrl.size() > 0 && item.imageUrl.size() <= 500 &&
+        item.category is string && item.category.size() > 0 && item.category.size() <= 60 &&
+        item.quantity is int && item.quantity >= 1 && item.quantity <= 100000 &&
+        item.unitPrice is number && item.unitPrice >= 0 && item.unitPrice <= 10000000 &&
+        item.totalPrice is number && item.totalPrice >= 0 && item.totalPrice <= 100000000;
+    }
+
+    function isValidPaymentDetails(pd) {
+      return pd is map &&
+        pd.keys().hasOnly([
+          'razorpayOrderId', 'razorpayPaymentId', 'razorpaySignature',
+          'mode', 'failureReason'
+        ]) &&
+        (!('razorpayOrderId' in pd) || (pd.razorpayOrderId is string && pd.razorpayOrderId.size() <= 128)) &&
+        (!('razorpayPaymentId' in pd) || (pd.razorpayPaymentId is string && pd.razorpayPaymentId.size() <= 128)) &&
+        (!('razorpaySignature' in pd) || (pd.razorpaySignature is string && pd.razorpaySignature.size() <= 256)) &&
+        (!('mode' in pd) || pd.mode in ['razorpay_test', 'test_fallback']) &&
+        (!('failureReason' in pd) || (pd.failureReason is string && pd.failureReason.size() <= 300));
+    }
+
+    function isValidOrder(d, orderDocId) {
+      return d.keys().hasAll([
+          'orderId', 'userId', 'userRole', 'customerDetails', 'items',
+          'totalQuantity', 'subtotal', 'taxAmount', 'shippingFee',
+          'totalAmount', 'paymentMethod', 'paymentStatus', 'orderStatus'
+        ]) &&
+        d.keys().hasOnly([
+          'orderId', 'userId', 'userRole', 'customerDetails', 'items',
+          'totalQuantity', 'subtotal', 'taxAmount', 'shippingFee',
+          'totalAmount', 'paymentMethod', 'paymentStatus', 'paymentDetails',
+          'orderStatus', 'adminNotes', 'createdAt', 'updatedAt'
+        ]) &&
+        d.orderId is string && d.orderId == orderDocId && d.orderId.size() <= 60 &&
+        d.userId is string && d.userId.size() > 0 && d.userId.size() <= 128 &&
+        d.userRole in ['customer', 'dealer'] &&
+        isValidCustomerDetails(d.customerDetails) &&
+        d.items is list && d.items.size() >= 1 && d.items.size() <= 100 &&
+        isValidOrderItem(d.items[0]) &&
+        d.totalQuantity is int && d.totalQuantity >= 1 && d.totalQuantity <= 100000 &&
+        d.subtotal is number && d.subtotal >= 0 && d.subtotal <= 100000000 &&
+        d.taxAmount is number && d.taxAmount >= 0 && d.taxAmount <= 100000000 &&
+        d.shippingFee is number && d.shippingFee >= 0 && d.shippingFee <= 100000 &&
+        d.totalAmount is number && d.totalAmount >= 0 && d.totalAmount <= 100000000 &&
+        d.paymentMethod in ['razorpay', 'cod', 'dealer_invoice'] &&
+        d.paymentStatus in ['paid', 'pending', 'failed', 'refunded'] &&
+        (!('paymentDetails' in d) || isValidPaymentDetails(d.paymentDetails)) &&
+        d.orderStatus in [
+          'pending', 'approved', 'rejected', 'processing',
+          'shipped', 'delivered', 'cancelled'
+        ] &&
+        (!('adminNotes' in d) || (d.adminNotes is string && d.adminNotes.size() <= 1000));
+    }
+
+    function isValidServiceRequest(d, reqDocId) {
+      return d.keys().hasAll([
+          'requestId', 'customerId', 'customerName', 'customerEmail',
+          'customerPhone', 'productName', 'serviceType', 'preferredDate',
+          'preferredSlot', 'address', 'notes', 'status'
+        ]) &&
+        d.keys().hasOnly([
+          'requestId', 'customerId', 'customerName', 'customerEmail',
+          'customerPhone', 'productName', 'serviceType', 'preferredDate',
+          'preferredSlot', 'address', 'lat', 'lng', 'notes',
+          'status', 'technicianName', 'createdAt', 'updatedAt'
+        ]) &&
+        d.requestId is string && d.requestId == reqDocId && d.requestId.size() <= 60 &&
+        d.customerId is string && d.customerId.size() > 0 && d.customerId.size() <= 128 &&
+        d.customerName is string && d.customerName.size() > 0 && d.customerName.size() <= 120 &&
+        isValidEmail(d.customerEmail) &&
+        d.customerPhone is string && d.customerPhone.size() > 0 && d.customerPhone.size() <= 30 &&
+        d.productName is string && d.productName.size() > 0 && d.productName.size() <= 160 &&
+        d.serviceType is string && d.serviceType.size() > 0 && d.serviceType.size() <= 100 &&
+        d.preferredDate is string && d.preferredDate.size() > 0 && d.preferredDate.size() <= 30 &&
+        d.preferredSlot is string && d.preferredSlot.size() > 0 && d.preferredSlot.size() <= 60 &&
+        d.address is string && d.address.size() > 0 && d.address.size() <= 500 &&
+        (!('lat' in d) || (d.lat is number && d.lat >= -90 && d.lat <= 90)) &&
+        (!('lng' in d) || (d.lng is number && d.lng >= -180 && d.lng <= 180)) &&
+        d.notes is string && d.notes.size() <= 1000 &&
+        d.status in ['pending', 'approved', 'rejected', 'assigned', 'completed'] &&
+        (!('technicianName' in d) || (d.technicianName is string && d.technicianName.size() > 0 && d.technicianName.size() <= 120));
+    }
+
+    function isValidNotification(d) {
+      return d.keys().hasAll(['userId', 'title', 'body', 'type', 'read']) &&
+        d.keys().hasOnly([
+          'userId', 'title', 'body', 'type', 'relatedId', 'read', 'createdAt'
+        ]) &&
+        d.userId is string && d.userId.size() > 0 && d.userId.size() <= 128 &&
+        d.title is string && d.title.size() > 0 && d.title.size() <= 160 &&
+        d.body is string && d.body.size() > 0 && d.body.size() <= 1000 &&
+        d.type in ['order_update', 'service_update', 'promo', 'system'] &&
+        (!('relatedId' in d) || (d.relatedId is string && d.relatedId.size() > 0 && d.relatedId.size() <= 100)) &&
+        d.read is bool;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Admins: Only the signed-in admin can read their own role document.
+    // All client writes are denied; provision admins via Firebase Console or Admin SDK.
+    match /admins/{adminId} {
+      allow read: if isOwner(adminId);
+      allow create, update, delete: if false;
+    }
+
+    // Customers: Contains PII (email, phone, addresses). Strictly owner or verified admin.
+    match /customers/{customerId} {
+      allow read: if isOwner(customerId) || isAdmin();
+
+      allow create: if isOwner(customerId) &&
+        uidUnchanged() &&
+        isValidCustomer(request.resource.data, customerId) &&
+        isValidTimestampsOnCreate(request.resource.data);
+
+      allow update: if isAuthenticated() &&
+        uidNotModified() &&
+        isValidCustomer(request.resource.data, customerId) &&
+        isValidTimestampsOnUpdate(request.resource.data) &&
+        areImmutableFieldsUnchanged(['uid', 'role', 'createdAt']) &&
+        (
+          (request.auth.uid == customerId &&
+           request.resource.data.email == resource.data.email &&
+           (!('referralCode' in resource.data) ||
+            request.resource.data.referralCode == resource.data.referralCode)) ||
+          isAdmin()
+        );
+
+      allow delete: if false;
+    }
+
+    // Dealers: Contains PII & B2B pricing status. Strictly owner or verified admin.
+    match /dealers/{dealerId} {
+      allow read: if isOwner(dealerId) || isAdmin();
+
+      allow create: if isOwner(dealerId) &&
+        uidUnchanged() &&
+        isValidDealer(request.resource.data, dealerId) &&
+        isValidTimestampsOnCreate(request.resource.data) &&
+        request.resource.data.status in ['active', 'pending'] &&
+        request.resource.data.discountTier == 'wholesale';
+
+      allow update: if isAuthenticated() &&
+        uidNotModified() &&
+        isValidDealer(request.resource.data, dealerId) &&
+        isValidTimestampsOnUpdate(request.resource.data) &&
+        areImmutableFieldsUnchanged(['uid', 'role', 'createdAt']) &&
+        (
+          (request.auth.uid == dealerId &&
+           areImmutableFieldsUnchanged(['status', 'discountTier', 'email'])) ||
+          isAdmin()
+        );
+
+      allow delete: if false;
+    }
+
+    // Products: Readable by authenticated users; managed exclusively by verified admins.
+    match /products/{productId} {
+      allow read: if isAuthenticated();
+
+      allow create: if isAdmin() &&
+        isValidProduct(request.resource.data, productId) &&
+        isValidTimestampsOnCreate(request.resource.data);
+
+      allow update: if isAdmin() &&
+        isValidProduct(request.resource.data, productId) &&
+        isValidTimestampsOnUpdate(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'createdAt']);
+
+      allow delete: if isAdmin();
+    }
+
+    // Orders: Readable by order owner or verified admin.
+    // Buyers can create pending/cancelled orders for their verified customer/active dealer role.
+    // Admins can update order/payment status & notes; owners can only cancel pending orders.
+    match /orders/{orderId} {
+      allow read: if isAuthenticated() &&
+        (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isAuthenticated() &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.orderStatus in ['pending', 'cancelled'] &&
+        !('adminNotes' in request.resource.data) &&
+        isValidOrder(request.resource.data, orderId) &&
+        isValidTimestampsOnCreate(request.resource.data) &&
+        (
+          (request.resource.data.userRole == 'customer' &&
+           exists(/databases/$(database)/documents/customers/$(request.auth.uid))) ||
+          (request.resource.data.userRole == 'dealer' &&
+           exists(/databases/$(database)/documents/dealers/$(request.auth.uid)) &&
+           get(/databases/$(database)/documents/dealers/$(request.auth.uid)).data.status == 'active')
+        );
+
+      allow update: if isAuthenticated() &&
+        isValidOrder(request.resource.data, orderId) &&
+        isValidTimestampsOnUpdate(request.resource.data) &&
+        areImmutableFieldsUnchanged([
+          'orderId', 'userId', 'userRole', 'customerDetails', 'items',
+          'totalQuantity', 'subtotal', 'taxAmount', 'shippingFee',
+          'totalAmount', 'paymentMethod', 'paymentDetails', 'createdAt'
+        ]) &&
+        (
+          (resource.data.userId == request.auth.uid &&
+           resource.data.orderStatus == 'pending' &&
+           request.resource.data.orderStatus == 'cancelled' &&
+           request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['orderStatus', 'updatedAt'])) ||
+          (isAdmin() &&
+           request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['orderStatus', 'paymentStatus', 'adminNotes', 'updatedAt']))
+        );
+
+      allow delete: if false;
+    }
+
+    // Service Requests: Readable by owning customer or verified admin.
+    // Customers create with 'pending' status; admins assign technicians & update status.
+    match /serviceRequests/{requestId} {
+      allow read: if isAuthenticated() &&
+        (resource.data.customerId == request.auth.uid || isAdmin());
+
+      allow create: if isAuthenticated() &&
+        request.resource.data.customerId == request.auth.uid &&
+        request.resource.data.status == 'pending' &&
+        !('technicianName' in request.resource.data) &&
+        isValidServiceRequest(request.resource.data, requestId) &&
+        isValidTimestampsOnCreate(request.resource.data);
+
+      allow update: if isAdmin() &&
+        isValidServiceRequest(request.resource.data, requestId) &&
+        isValidTimestampsOnUpdate(request.resource.data) &&
+        areImmutableFieldsUnchanged([
+          'requestId', 'customerId', 'customerName', 'customerEmail',
+          'customerPhone', 'productName', 'serviceType', 'preferredDate',
+          'preferredSlot', 'address', 'lat', 'lng', 'notes', 'createdAt'
+        ]) &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'technicianName', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // Notifications: Readable by recipient or verified admin.
+    // Admins can send any notification; users can create their own unread service booking confirmation.
+    // Recipients can only mark their notification as read.
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated() &&
+        (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isAuthenticated() &&
+        isValidNotification(request.resource.data) &&
+        (!('createdAt' in request.resource.data) ||
+         request.resource.data.createdAt == request.time) &&
+        (
+          (request.resource.data.userId == request.auth.uid &&
+           request.resource.data.read == false &&
+           request.resource.data.type == 'service_update' &&
+           'relatedId' in request.resource.data) ||
+          isAdmin()
+        );
+
+      allow update: if isAuthenticated() &&
+        isValidNotification(request.resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) &&
+        (
+          (resource.data.userId == request.auth.uid && request.resource.data.read == true) ||
+          isAdmin()
+        );
+
+      allow delete: if false;
+    }
+
+    // Default deny for all other paths and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "name": "AquaPure Bonus - WAHA WhatsApp Status Daily Publisher",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "days", "daysInterval": 1, "triggerAtHour": 9, "triggerAtMinute": 15 }]
+        }
+      },
+      "id": "waha-schedule",
+      "name": "Daily WhatsApp Status Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 260]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": { "__rl": true, "value": "={{ $env.GOOGLE_SHEET_ID }}", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Products", "mode": "name" },
+        "filtersUI": {
+          "values": [{ "lookupColumn": "status", "lookupValue": "published" }]
+        }
+      },
+      "id": "waha-sheet",
+      "name": "Get Today Published Product",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [460, 260],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst latest = items[items.length - 1]?.json;\nif (!latest) throw new Error('No published product found');\nreturn [{ json: latest }];"
+      },
+      "id": "waha-latest",
+      "name": "Pick Latest Published Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.WAHA_API_URL || 'http://localhost:3000' }}/api/{{ $env.WAHA_SESSION || 'default' }}/status/image",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Api-Key", "value": "={{ $env.WAHA_API_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"contacts\": null,\n  \"file\": {\n    \"mimetype\": \"image/png\",\n    \"url\": \"{{ $json.generated_image_url }}\"\n  },\n  \"caption\": \"{{ $json.name }} — Only ₹{{ $json.price }} on AquaPure!\"\n}"
+      },
+      "id": "waha-post-status",
+      "name": "WAHA Docker - Post Image Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [920, 260],
+      "retryOnFail": true,
+      "maxTries": 2
+    }
+  ],
+  "connections": {
+    "Daily WhatsApp Status Schedule": {
+      "main": [[{ "node": "Get Today Published Product", "type": "main", "index": 0 }]]
+    },
+    "Get Today Published Product": {
+      "main": [[{ "node": "Pick Latest Published Row", "type": "main", "index": 0 }]]
+    },
+    "Pick Latest Published Row": {
+      "main": [[{ "node": "WAHA Docker - Post Image Status", "type": "main", "index": 0 }]]
+    }
+  }
+}
